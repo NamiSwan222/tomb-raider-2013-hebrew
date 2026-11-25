@@ -1,0 +1,15 @@
+{
+  "packId": "tomb-raider-2013-he",
+  "gameId": "tomb-raider-2013",
+  "version": "1.0.0",
+  "title": "Tomb Raider (2013) – עברית",
+  "authors": ["Tirgumim"],
+  "engine": "foundation",
+  "requiresAccount": false,
+  "allowUnknownGameVersion": true,
+  "activation": { "mode": "args", "exe": "TombRaider.exe", "args": ["-tirgumim-he"], "via": "steam" },
+  "filesDir": "../work/pack/files",
+  "patches": [
+    { "path": "patch3.000.tiger", "kind": "append", "appendFile": "../work/build/patch3.append", "output": "tirgumim/he/patch3.000.tiger" }
+  ]
+}

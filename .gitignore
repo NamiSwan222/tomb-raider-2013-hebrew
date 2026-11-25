@@ -1,0 +1,5 @@
+work/
+tools/bin/
+__pycache__/
+target/
+*.dll

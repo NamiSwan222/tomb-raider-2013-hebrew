@@ -1,0 +1,15 @@
+{
+  "id": "tomb-raider-2013",
+  "name": "Tomb Raider (2013)",
+  "nameHe": "טומב ריידר (2013)",
+  "engine": "foundation",
+  "aboutHe": "תרגום מלא לעברית: כל הכתוביות של הסרטונים, הדיאלוגים וההקלטות, התפריטים, ההגדרות, המיומנויות והשדרוגים, המשימות, ההישגים ומצב מרובה המשתתפים, עם אותיות עבריות בגופני המשחק וכתיבה מימין לשמאל. העברית פעילה רק כשמפעילים את המשחק מהמשגר; הפעלה מ-Steam נשארת באנגלית.",
+  "detect": {
+    "steamAppId": "203160",
+    "epicAppName": null,
+    "markerFile": "TombRaider.exe",
+    "processNames": ["TombRaider.exe"]
+  },
+  "pack": { "tag": "tomb-raider-2013-*", "asset": "tomb-raider-2013-he-*.zip" },
+  "requires": []
+}
