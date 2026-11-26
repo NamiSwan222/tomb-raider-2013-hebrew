@@ -30,8 +30,15 @@ active only when the game is started from the Tirgumim launcher ("שחק בעב�
 - Text is stored left-to-right visual order (`tools/rtl.py`), as the game does for its own Arabic.
 - Debugging: add `-tirgumim_debug` (opens and failed reads to `%TEMP%\tirgumim_proxy.log`) and
   `-tirgumim_debugreads` (every read of an overlaid file). `TIRGUMIM_DATA_DIR` points the proxy at another
-  data folder. Not translated: the line "Please note that the Square Enix Membership services are
-  disabled..." under the main menu (not found in any string table).
+  data folder.
+
+## Known items
+- The line "Please note that the Square Enix Membership services are disabled and no longer functional in
+  the menu system." under the main menu stays English. It is a notice about a dead online service, and it
+  is not stored as text anywhere the game reads (no string table, archive, compressed section, Scaleform
+  movie or the exe, in UTF-8 or UTF-16), and it is not downloaded through WinINet either. It is most likely
+  drawn into one of the textures added by the patch3 update; translating it would need a PCD9/DXT texture
+  tool.
 
 ## Tools (`tools/`)
 | file | what |
