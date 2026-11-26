@@ -1,7 +1,10 @@
-//! Tirgumim proxy `version.dll` for Tomb Raider (2013, Steam 203160, 32-bit).
+//! Tirgumim proxy `faultrep.dll` for Tomb Raider (2013, Steam 203160, 32-bit).
 //!
-//! The game imports `VERSION.dll`; Windows loads a DLL of that name from the game folder first, so this
-//! file is loaded on every start. All 17 exports jump straight into the system `version.dll`.
+//! The game imports `faultrep.dll` (ReportFault); Windows loads a DLL of that name from the game folder first,
+//! so this file is loaded on every start. All 18 exports jump straight into the system `faultrep.dll`.
+//! (Not `version.dll`: Windows applies an AppCompat shim to TombRaider.exe, and its AcGenral.dll loads the
+//! system `version.dll` before the game's own imports are resolved, so a `version.dll` in the game folder
+//! is never loaded. `faultrep.dll` is not a KnownDLL and nothing loads it before the game's imports.)
 //!
 //! It does nothing else unless the Tirgumim launcher started the game (`-tirgumim-he` on the command
 //! line, through `steam -applaunch 203160 -tirgumim-he`, or `TIRGUMIM_LANG=he`). Then it reads
@@ -57,6 +60,10 @@ static REAL_CREATEFILEW: AtomicUsize = AtomicUsize::new(0);
 static REAL_CREATEFILEA: AtomicUsize = AtomicUsize::new(0);
 static REAL_READFILE: AtomicUsize = AtomicUsize::new(0);
 static REAL_CLOSEHANDLE: AtomicUsize = AtomicUsize::new(0);
+static REAL_GETATTRSA: AtomicUsize = AtomicUsize::new(0);
+static REAL_GETATTRSW: AtomicUsize = AtomicUsize::new(0);
+type GetAttrsAFn = unsafe extern "system" fn(*const u8, u32, *mut c_void) -> Bool;
+type GetAttrsWFn = unsafe extern "system" fn(*const u16, u32, *mut c_void) -> Bool;
 
 type CreateFileWFn = unsafe extern "system" fn(*const u16, u32, u32, *mut c_void, u32, u32, Handle) -> Handle;
 type CreateFileAFn = unsafe extern "system" fn(*const u8, u32, u32, *mut c_void, u32, u32, Handle) -> Handle;
@@ -93,6 +100,12 @@ fn ends_with_folded(path: &[u16], suffix: &[u16]) -> bool {
     path.len() >= suffix.len() && path[path.len() - suffix.len()..].iter().zip(suffix).all(|(&a, &b)| fold(a) == b)
 }
 
+/// `path` names the file `key` (`\name` from `key()`): a path ending in `\name`, or the bare relative
+/// `name`, which is how the game opens its archives (`BIGFILE_ENGLISH.000.tiger`, upper-case).
+fn names_file(path: &[u16], key: &[u16]) -> bool {
+    ends_with_folded(path, key) || (path.len() + 1 == key.len() && ends_with_folded(path, &key[1..]))
+}
+
 fn log(msg: &str) {
     if !DEBUG.load(Ordering::Relaxed) {
         return;
@@ -105,8 +118,8 @@ fn log(msg: &str) {
 
 /// Redirect target for `path`, plus the overlay index for it.
 fn resolve(path: &[u16]) -> (Option<(Vec<u16>, Vec<u8>)>, Option<usize>) {
-    let r = REDIRECTS.lock().ok().and_then(|m| m.iter().find(|m| ends_with_folded(path, &m.name)).map(|m| (m.target_w.clone(), m.target_a.clone())));
-    let o = OVERLAYS.lock().ok().and_then(|m| m.iter().position(|o| ends_with_folded(path, &o.name)));
+    let r = REDIRECTS.lock().ok().and_then(|m| m.iter().find(|m| names_file(path, &m.name)).map(|m| (m.target_w.clone(), m.target_a.clone())));
+    let o = OVERLAYS.lock().ok().and_then(|m| m.iter().position(|o| names_file(path, &o.name)));
     (r, o)
 }
 
@@ -160,6 +173,35 @@ unsafe extern "system" fn hook_createfilea(
     h
 }
 
+// The game takes each archive's size from GetFileAttributesExA before it reads, and refuses reads past it:
+// a redirected file must report its own size (the patch3 copy is longer than the original).
+unsafe extern "system" fn hook_getattrsa(path: *const u8, level: u32, info: *mut c_void) -> Bool {
+    let real: GetAttrsAFn = core::mem::transmute(REAL_GETATTRSA.load(Ordering::Relaxed));
+    if path.is_null() {
+        return real(path, level, info);
+    }
+    let wide: Vec<u16> = cstr(path).iter().map(|&b| b as u16).collect();
+    let r = resolve(&wide).0;
+    if DEBUG.load(Ordering::Relaxed) && ends_with_folded(&wide, &".tiger".encode_utf16().collect::<Vec<_>>()) {
+        log(&format!("GetFileAttributesExA {} redirect={}", String::from_utf16_lossy(&wide), r.is_some()));
+    }
+    match r {
+        Some((_, t)) => real(t.as_ptr(), level, info),
+        None => real(path, level, info),
+    }
+}
+
+unsafe extern "system" fn hook_getattrsw(path: *const u16, level: u32, info: *mut c_void) -> Bool {
+    let real: GetAttrsWFn = core::mem::transmute(REAL_GETATTRSW.load(Ordering::Relaxed));
+    if path.is_null() {
+        return real(path, level, info);
+    }
+    match resolve(wstr(path)).0 {
+        Some((t, _)) => real(t.as_ptr(), level, info),
+        None => real(path, level, info),
+    }
+}
+
 /// Lays the overlay patches over `buf` = bytes [pos, pos+n) of the file.
 fn apply(patches: &[(u64, Vec<u8>)], pos: u64, buf: &mut [u8]) {
     let end = pos + buf.len() as u64;
@@ -195,6 +237,9 @@ unsafe extern "system" fn hook_readfile(h: Handle, buf: *mut u8, len: u32, read:
     let n = if read.is_null() { got } else { *read };
     if ok == 0 && !ov.is_null() {
         log("ReadFile: pending overlapped read on an overlay file (not patched)");
+    }
+    if DEBUG.load(Ordering::Relaxed) && (ok == 0 || n < len || has_arg(b"-tirgumim_debugreads")) {
+        log(&format!("ReadFile overlay {idx} pos={pos:#x} len={len:#x} got={n:#x} ok={ok}"));
     }
     if ok != 0 && n > 0 {
         if let Ok(ovs) = OVERLAYS.lock() {
@@ -366,6 +411,8 @@ unsafe fn activate() {
         (&b"CreateFileA"[..], hook_createfilea as *const () as usize, &REAL_CREATEFILEA),
         (&b"ReadFile"[..], hook_readfile as *const () as usize, &REAL_READFILE),
         (&b"CloseHandle"[..], hook_closehandle as *const () as usize, &REAL_CLOSEHANDLE),
+        (&b"GetFileAttributesExA"[..], hook_getattrsa as *const () as usize, &REAL_GETATTRSA),
+        (&b"GetFileAttributesExW"[..], hook_getattrsw as *const () as usize, &REAL_GETATTRSW),
     ] {
         let real = GetProcAddress(GetModuleHandleA(b"kernel32.dll\0".as_ptr()), [func, b"\0"].concat().as_ptr()) as usize;
         slot.store(real, Ordering::Relaxed);
@@ -376,17 +423,12 @@ unsafe fn activate() {
     }
 }
 
-// ---------- version.dll forwarding ----------
-
-const NAMES: [&[u8]; 17] = [
-    b"GetFileVersionInfoA\0", b"GetFileVersionInfoByHandle\0", b"GetFileVersionInfoExA\0", b"GetFileVersionInfoExW\0",
-    b"GetFileVersionInfoSizeA\0", b"GetFileVersionInfoSizeExA\0", b"GetFileVersionInfoSizeExW\0", b"GetFileVersionInfoSizeW\0",
-    b"GetFileVersionInfoW\0", b"VerFindFileA\0", b"VerFindFileW\0", b"VerInstallFileA\0", b"VerInstallFileW\0",
-    b"VerLanguageNameA\0", b"VerLanguageNameW\0", b"VerQueryValueA\0", b"VerQueryValueW\0",
-];
+// ---------- faultrep.dll forwarding ----------
+// All 18 exports of the system faultrep.dll (ordinals 1-18, 1 and 2 without a name; exports.def keeps the
+// same names and ordinals) jump through TIRGUMIM_SLOTS[ordinal - 1].
 
 #[no_mangle]
-pub static mut TIRGUMIM_SLOTS: [usize; 17] = [0; 17];
+pub static mut TIRGUMIM_SLOTS: [usize; 18] = [0; 18];
 
 unsafe fn load_real() {
     let mut path = [0u8; 600];
@@ -394,36 +436,37 @@ unsafe fn load_real() {
     if n == 0 || n >= 560 {
         return;
     }
-    let tail = b"\\version.dll\0";
+    let tail = b"\\faultrep.dll\0";
     path[n..n + tail.len()].copy_from_slice(tail);
     let m = LoadLibraryA(path.as_ptr());
     if m.is_null() {
         return;
     }
-    for (i, name) in NAMES.iter().enumerate() {
-        TIRGUMIM_SLOTS[i] = GetProcAddress(m, name.as_ptr()) as usize;
+    for i in 0..18 {
+        TIRGUMIM_SLOTS[i] = GetProcAddress(m, (i + 1) as *const u8) as usize;
     }
 }
 
 #[cfg(target_arch = "x86")]
 core::arch::global_asm!(
-    ".globl _GetFileVersionInfoA", "_GetFileVersionInfoA: jmp dword ptr [{s} + 0]",
-    ".globl _GetFileVersionInfoByHandle", "_GetFileVersionInfoByHandle: jmp dword ptr [{s} + 4]",
-    ".globl _GetFileVersionInfoExA", "_GetFileVersionInfoExA: jmp dword ptr [{s} + 8]",
-    ".globl _GetFileVersionInfoExW", "_GetFileVersionInfoExW: jmp dword ptr [{s} + 12]",
-    ".globl _GetFileVersionInfoSizeA", "_GetFileVersionInfoSizeA: jmp dword ptr [{s} + 16]",
-    ".globl _GetFileVersionInfoSizeExA", "_GetFileVersionInfoSizeExA: jmp dword ptr [{s} + 20]",
-    ".globl _GetFileVersionInfoSizeExW", "_GetFileVersionInfoSizeExW: jmp dword ptr [{s} + 24]",
-    ".globl _GetFileVersionInfoSizeW", "_GetFileVersionInfoSizeW: jmp dword ptr [{s} + 28]",
-    ".globl _GetFileVersionInfoW", "_GetFileVersionInfoW: jmp dword ptr [{s} + 32]",
-    ".globl _VerFindFileA", "_VerFindFileA: jmp dword ptr [{s} + 36]",
-    ".globl _VerFindFileW", "_VerFindFileW: jmp dword ptr [{s} + 40]",
-    ".globl _VerInstallFileA", "_VerInstallFileA: jmp dword ptr [{s} + 44]",
-    ".globl _VerInstallFileW", "_VerInstallFileW: jmp dword ptr [{s} + 48]",
-    ".globl _VerLanguageNameA", "_VerLanguageNameA: jmp dword ptr [{s} + 52]",
-    ".globl _VerLanguageNameW", "_VerLanguageNameW: jmp dword ptr [{s} + 56]",
-    ".globl _VerQueryValueA", "_VerQueryValueA: jmp dword ptr [{s} + 60]",
-    ".globl _VerQueryValueW", "_VerQueryValueW: jmp dword ptr [{s} + 64]",
+    ".globl _tg_ord1", "_tg_ord1: jmp dword ptr [{s} + 0]",
+    ".globl _tg_ord2", "_tg_ord2: jmp dword ptr [{s} + 4]",
+    ".globl _tg_ord3", "_tg_ord3: jmp dword ptr [{s} + 8]",
+    ".globl _tg_ord4", "_tg_ord4: jmp dword ptr [{s} + 12]",
+    ".globl _tg_ord5", "_tg_ord5: jmp dword ptr [{s} + 16]",
+    ".globl _tg_ord6", "_tg_ord6: jmp dword ptr [{s} + 20]",
+    ".globl _tg_ord7", "_tg_ord7: jmp dword ptr [{s} + 24]",
+    ".globl _tg_ord8", "_tg_ord8: jmp dword ptr [{s} + 28]",
+    ".globl _tg_ord9", "_tg_ord9: jmp dword ptr [{s} + 32]",
+    ".globl _tg_ord10", "_tg_ord10: jmp dword ptr [{s} + 36]",
+    ".globl _tg_ord11", "_tg_ord11: jmp dword ptr [{s} + 40]",
+    ".globl _tg_ord12", "_tg_ord12: jmp dword ptr [{s} + 44]",
+    ".globl _tg_ord13", "_tg_ord13: jmp dword ptr [{s} + 48]",
+    ".globl _tg_ord14", "_tg_ord14: jmp dword ptr [{s} + 52]",
+    ".globl _tg_ord15", "_tg_ord15: jmp dword ptr [{s} + 56]",
+    ".globl _tg_ord16", "_tg_ord16: jmp dword ptr [{s} + 60]",
+    ".globl _tg_ord17", "_tg_ord17: jmp dword ptr [{s} + 64]",
+    ".globl _tg_ord18", "_tg_ord18: jmp dword ptr [{s} + 68]",
     s = sym TIRGUMIM_SLOTS,
 );
 
@@ -454,6 +497,11 @@ mod tests {
         assert_eq!(&buf, b"yz.....AB.");
         let k = key("bigfile_ENGLISH.000.tiger");
         let path: Vec<u16> = "D:\\Games\\Tomb Raider\\BIGFILE_english.000.TIGER".encode_utf16().collect();
-        assert!(ends_with_folded(&path, &k));
+        assert!(names_file(&path, &k));
+        let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        assert!(names_file(&w("BIGFILE_ENGLISH.000.tiger"), &k));
+        assert!(!names_file(&w("XBIGFILE_ENGLISH.000.tiger"), &k));
+        assert!(!names_file(&w("bigfile_JAPANESE.000.tiger"), &k));
+        assert!(!names_file(&w("ENGLISH.000.tiger"), &k));
     }
 }

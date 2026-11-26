@@ -1,8 +1,8 @@
 [package]
-name = "version"
+name = "faultrep"
 version = "0.1.0"
 edition = "2021"
-description = "Tirgumim: launcher-only Hebrew for Tomb Raider (2013) (proxy version.dll, 32-bit)"
+description = "Tirgumim: launcher-only Hebrew for Tomb Raider (2013) (proxy faultrep.dll, 32-bit)"
 license = "MIT"
 
 [lib]

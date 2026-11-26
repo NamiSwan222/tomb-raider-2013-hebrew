@@ -3,7 +3,7 @@
     python tools/build.py [--allow-missing] [--width N]
 
 work/pack/files/ (shipped as is):
-  version.dll                         launcher-only proxy (tools/proxy)
+  faultrep.dll                        launcher-only proxy (tools/proxy)
   tirgumim/he/tirgumim.cfg            redirect + overlay list for the proxy
   tirgumim/he/*.ovl                   subtitle blocks rewritten in place (same length) per archive file,
                                       and the patch3 index with the new entries
@@ -36,14 +36,14 @@ def pad_to(b, n=ALIGN):
     return b + b'\0' * ((-len(b)) % n)
 
 
-def build_locals(raw, he_vis):
+def build_locals(raw, he_vis, prefix):
     lang, n1, n2, strings = extract.parse_locals(raw)
     head = raw[:12 + 4 * n1]
     body = bytearray()
     start = len(head) + 4 * n2
     offs = []
     for i, s in enumerate(strings):
-        t = he_vis.get(f'L|{i}', s)
+        t = he_vis.get(f'{prefix}|{i}', s)
         if t is None:
             offs.append(0)
             continue
@@ -118,10 +118,12 @@ def main():
         cfg.append(f'overlay {fn}={name}')
         print(fn, len(patches), 'subtitle blocks')
 
-    # 2. locals.bin (English slot of the winning archive, patch3)
+    # 2. locals.bin: the supplementary table (patch3, L|) and the main table (M|, patch2: menus and HUD)
     lix, le = tiger.find(ixs, tiger.name_hash(extract.LOCALS), extract.ENGLISH_BIT)
     assert os.path.basename(lix['path']).lower() == PATCH3, lix['path']
-    locals_he = build_locals(tiger.read_entry(lix, le), vis)
+    locals_he = build_locals(tiger.read_entry(lix, le), vis, 'L')
+    mix, me = extract.main_locals(ixs)
+    main_he = build_locals(tiger.read_entry(mix, me), vis, 'M')
 
     # 3. font library section with Hebrew glyphs
     dix, de = tiger.find(ixs, FONTLIB_DRM)
@@ -139,7 +141,8 @@ def main():
     with open(tiger.part_path(src_ix, loc[1] & 0xF), 'rb') as f:
         f.seek(loc[1] & ~0x7FF)
         sec = cdrm.decompress(f.read(loc[2]))
-    gfx = sec[4:4 + struct.unpack_from('<I', sec, 0)[0]]
+    glen = struct.unpack_from('<I', sec, 0)[0]
+    gfx, trail = sec[4:4 + glen], sec[4 + glen:]
     head, tags = swf.parse(gfx)
     chars = {ord(c) for v in vis.values() for c in v}
     for t in tags:
@@ -151,7 +154,8 @@ def main():
                 print(' ', fo['name'].rstrip(b'\0').decode(), '+', len(added), 'glyphs from', src)
                 t[1] = font3.build(fo)
     new_gfx = swf.write(head, tags)
-    new_sec = struct.pack('<I', len(new_gfx)) + new_gfx
+    # the section ends with padding after the movie; without it the game crashes
+    new_sec = struct.pack('<I', len(new_gfx)) + new_gfx + trail
     sec_cdrm = cdrm.compress_stored(new_sec)
 
     # 4. patch3 copy: append data, new index (overlay on the copy's header)
@@ -169,12 +173,7 @@ def main():
         return off
     locals_off = put(locals_he)
     sec_off = put(sec_cdrm)
-    # DRM copy: section k -> our CDRM
-    struct.pack_into('<I', drm, 32 + 20 * k, len(new_sec))
-    struct.pack_into('<II', drm, hl + 16 * k + 4, packed(sec_off), len(sec_cdrm))
-    drm_off = put(bytes(drm))
     open(os.path.join(build, 'patch3.append'), 'wb').write(bytes(app))
-    # index
     p3ix = tiger.read_index(p3)
     ents = []
     for e in p3ix['entries']:
@@ -182,16 +181,38 @@ def main():
             ents.append((e['hash'], e['locale'], len(locals_he), packed(locals_off)))
         else:
             ents.append((e['hash'], e['locale'], e['size'], e['packed']))
-    assert not any(h == FONTLIB_DRM for h, *_ in ents)
-    ents.append((FONTLIB_DRM, de['locale'], len(drm), packed(drm_off)))
-    ents.sort(key=lambda x: (x[0], x[1]))
     table = b''.join(struct.pack('<IIII', *x) for x in ents)
-    assert 52 + len(table) <= min(e['offset'] for e in p3ix['entries'])
-    write_overlay(os.path.join(data, 'patch3.ovl'), [(12, struct.pack('<I', len(ents))), (52, table)])
+    write_overlay(os.path.join(data, 'patch3.ovl'), [(52, table)])
     cfg.append(f'overlay {PATCH3}=patch3.ovl')
+
+    # 5. the font DRM stays where it is (an archive index entry can only point into its own archive, and a
+    # DRM moved to another archive fails to load): its section k is pointed at our CDRM in the patch3 copy
+    # (section locators may name any archive)
+    dfile = os.path.basename(tiger.part_path(dix, de['part']))
+    dpatches = [(de['offset'] + 32 + 20 * k, struct.pack('<I', len(new_sec))),
+                (de['offset'] + hl + 16 * k + 4, struct.pack('<II', packed(sec_off), len(sec_cdrm)))]
+
+    # 6. main string table: written in place over the locals.bin entries of the same archive that end where
+    # the English one's run of locals entries ends (other languages' tables are overwritten while Hebrew is
+    # on), and the English index entry pointed at it
+    mfile = os.path.basename(tiger.part_path(mix, me['part']))
+    run = sorted((e for e in mix['entries'] if e['hash'] == me['hash'] and e['part'] == me['part']), key=lambda e: e['offset'])
+    limit = run[-1]['offset'] + run[-1]['size']
+    start = max(e['offset'] for e in run if e['offset'] + len(main_he) <= limit)
+    k_me = mix['entries'].index(me)
+    mpatches = [(start, main_he), (52 + 16 * k_me, struct.pack('<IIII', me['hash'], me['locale'], len(main_he), start | (me['packed'] & 0x7FF)))]
+    print(f'main table {len(main_he)} bytes at {mfile} {start:#x} (English was {me["size"]} at {me["offset"]:#x})')
+    assert dfile != mfile and dfile not in per_file and mfile not in per_file
+    for fn, patches in ((dfile, dpatches), (mfile, mpatches)):
+        name = fn.replace('.tiger', '.ovl')
+        write_overlay(os.path.join(data, name), patches)
+        cfg.append(f'overlay {fn}={name}')
     with open(os.path.join(data, 'tirgumim.cfg'), 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(cfg) + '\n')
-    shutil.copy(os.path.join(WORK, 'files', 'version.dll'), os.path.join(pack, 'files', 'version.dll'))
+    shutil.copy(os.path.join(WORK, 'files', 'faultrep.dll'), os.path.join(pack, 'files', 'faultrep.dll'))
+    old = os.path.join(pack, 'files', 'version.dll')  # the proxy's old name (never loaded: see tools/proxy)
+    if os.path.exists(old):
+        os.remove(old)
     print('patch3 append', len(app), 'bytes; locals', len(locals_he), '; font section', len(new_sec))
 
 

@@ -1,19 +1,20 @@
-LIBRARY version
+LIBRARY faultrep
 EXPORTS
-    GetFileVersionInfoA
-    GetFileVersionInfoByHandle
-    GetFileVersionInfoExA
-    GetFileVersionInfoExW
-    GetFileVersionInfoSizeA
-    GetFileVersionInfoSizeExA
-    GetFileVersionInfoSizeExW
-    GetFileVersionInfoSizeW
-    GetFileVersionInfoW
-    VerFindFileA
-    VerFindFileW
-    VerInstallFileA
-    VerInstallFileW
-    VerLanguageNameA
-    VerLanguageNameW
-    VerQueryValueA
-    VerQueryValueW
+    tg_ord1 @1 NONAME
+    tg_ord2 @2 NONAME
+    BasepReportFault=tg_ord3 @3
+    CheckForReadOnlyResourceFilter=tg_ord4 @4
+    CheckPerUserCrossProcessThrottle=tg_ord5 @5
+    DllCanUnloadNow=tg_ord6 @6 PRIVATE
+    DllGetClassObject=tg_ord7 @7 PRIVATE
+    UpdatePerUserLastCrossProcessCollectionTime=tg_ord8 @8
+    AddERExcludedApplicationA=tg_ord9 @9
+    AddERExcludedApplicationW=tg_ord10 @10
+    CancelHangReporting=tg_ord11 @11
+    ReportCoreHang=tg_ord12 @12
+    ReportFault=tg_ord13 @13
+    ReportHang=tg_ord14 @14
+    WerReportHang=tg_ord15 @15
+    WerpGetDebugger=tg_ord16 @16
+    WerpInitiateCrashReporting=tg_ord17 @17
+    WerpLaunchAeDebug=tg_ord18 @18

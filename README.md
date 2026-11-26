@@ -6,17 +6,32 @@ achievements, multiplayer. The Square Enix privacy notices and terms of service 
 active only when the game is started from the Tirgumim launcher ("שחק בעברית"); a Steam start stays English.
 
 ## How it works
-- `version.dll` (tools/proxy, 32-bit): the game loads it from its folder; all calls go to the system
-  `version.dll`. Only with `-tirgumim-he` on the command line (the launcher starts
-  `steam -applaunch 203160 -tirgumim-he`) it reads `tirgumim/he/tirgumim.cfg` and:
+- `faultrep.dll` (tools/proxy, 32-bit): the game imports `faultrep.dll` and Windows loads it from the game
+  folder; all 18 exports go to the system `faultrep.dll`. (Not `version.dll`: Windows applies an AppCompat
+  shim to TombRaider.exe whose AcGenral.dll loads the system `version.dll` before the game's imports, so a
+  `version.dll` in the game folder is never loaded.) Only with `-tirgumim-he` on the command line (the
+  launcher starts `steam -applaunch 203160 -tirgumim-he`) it reads `tirgumim/he/tirgumim.cfg` and hooks
+  the game's CreateFileA/W, ReadFile, CloseHandle and GetFileAttributesExA/W (the game opens its archives by
+  bare relative names such as `PATCH3.000.tiger`, and takes each archive's size from GetFileAttributesExA):
   - opens `tirgumim/he/patch3.000.tiger` instead of `patch3.000.tiger` (made by the launcher: the player's
-    own file with `work/build/patch3.append` added), and lays `patch3.ovl` over its index: the English
-    `locals.bin` entry points at the Hebrew one, and a new entry adds a copy of DRM 0x7231FDEC whose font
-    library section (Scaleform `fonts_un`: DIN-Bold, Arial, Times New Roman, OCRB, Eurostile, pixelmix with
-    Hebrew from Rubik and Frank Ruhl Libre, OFL) is the appended CDRM;
-  - lays the `*.ovl` files over reads of the English archives: every subtitle block (all languages in one
-    block) gets the Hebrew in the English slot, same block size. The game files are never changed.
+    own file with `work/build/patch3.append` added) and lays `patch3.ovl` over its index: the English entry
+    of patch3's supplementary `locals.bin` (`L|`) points at the Hebrew one;
+  - `patch2.000.ovl`: the main string table (`M|`: menus, options, HUD, skills, documents, multiplayer) is
+    the English `locals.bin` of patch2. An index entry can only point into its own archive, so the Hebrew
+    table is laid in place over patch2's run of `locals.bin` entries (other languages' tables there are
+    overwritten while Hebrew is on) and the English index entry is pointed at it;
+  - `patch.000.ovl`: DRM 0x7231FDEC (in patch.000) keeps its place; its font library section (Scaleform
+    `fonts_un`: DIN-Bold, Arial, Times New Roman, OCRB, Eurostile, pixelmix with Hebrew from Rubik and
+    Frank Ruhl Libre, OFL) is pointed at the CDRM appended to the patch3 copy (DRM section locators may
+    name any archive). Moving the DRM itself into patch3 fails with "Error while reading game data", and
+    the section must keep the 8 padding bytes after the movie or the game crashes;
+  - lays the other `*.ovl` files over reads of the English archives: every subtitle block (all languages in
+    one block) gets the Hebrew in the English slot, same block size. The game files are never changed.
 - Text is stored left-to-right visual order (`tools/rtl.py`), as the game does for its own Arabic.
+- Debugging: add `-tirgumim_debug` (opens and failed reads to `%TEMP%\tirgumim_proxy.log`) and
+  `-tirgumim_debugreads` (every read of an overlaid file). `TIRGUMIM_DATA_DIR` points the proxy at another
+  data folder. Not translated: the line "Please note that the Square Enix Membership services are
+  disabled..." under the main menu (not found in any string table).
 
 ## Tools (`tools/`)
 | file | what |
@@ -24,13 +39,13 @@ active only when the game is started from the Tirgumim launcher ("שחק בעב�
 | tiger.py | TAFS v3 archives: index, CRC-32 (MSB-first) name hashes, entry reads |
 | cdrm.py | CDRM zlib containers |
 | subs.py | finds subtitle blocks in the archives → `work/en/subtitle_blocks.json` |
-| extract.py | `locals.bin` + unique subtitle lines → `work/en/strings.json` (`L|n`, `S|sha1`) |
+| extract.py | main `locals.bin` (patch2) + patch3 `locals.bin` + unique subtitle lines → `work/en/strings.json` (`M|n`, `L|n`, `S|sha1`) |
 | font3.py | SWF DefineFont3 parse/rebuild and glyph adder (TrueType outlines) |
 | find_movies.py, scan_cdrm.py, probe.py | research: Scaleform movies and fonts in the archives |
 | rtl.py | logical → visual Hebrew |
 | coverage.py | 100% check (`[codes]`, `%`, `<font>`, line breaks, `<`/`>`; `translation/keep.json`) |
 | build.py | builds `work/pack` and `work/build` |
-| proxy/ | `version.dll` (`build.cmd`) |
+| proxy/ | `faultrep.dll` (`build.cmd`) |
 
 Downloaded to `tools/bin/fonts` (not committed): Frank Ruhl Libre from github.com/google/fonts (OFL), Rubik
 (OFL, from our It Takes Two tools); static instances made with fontTools.
