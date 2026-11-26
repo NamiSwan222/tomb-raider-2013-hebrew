@@ -33,7 +33,7 @@ male; Lara, Sam, Reyes and Himiko are female.
 | base camp | מחנה בסיס |
 | salvage | שלל |
 | XP / skill point | נקודות ניסיון / נקודת מיומנות |
-| Survivor / Hunter / Brawler (skills) | שורדת / ציידת / לוחמת |
+| Survivor / Hunter / Brawler (skill trees) | שורדת / ציידת / לוחמת |
 | Survival Instinct | אינסטינקט הישרדות |
 | relic / document / GPS cache | שריד / מסמך / מטמון GPS |
 | challenge tomb | קבר אתגר |
@@ -41,6 +41,53 @@ male; Lara, Sam, Reyes and Himiko are female.
 | Fast travel | מעבר מהיר |
 | Checkpoint | נקודת ביקורת |
 | Continue / New Game / Options / Quit | המשך / משחק חדש / אפשרויות / יציאה |
+| Scramble (ground dash, wall scramble) | זינוק / לזנק (זינוק על קיר, לזנק במעלה קירות) |
+| Roll / Dodge | התגלגלות / התחמקות |
+| Stealth Kill | הריגה שקטה |
+| Finisher | מהלך חיסול |
+| Rope Ascender | מטפס חבל |
+| Survival Instincts | אינסטינקט הישרדות |
+| Skill tiers: Rookie / Hardened / Specialist | טירונית / מחושלת / מומחית |
+| Master (a skill) / Mastered | רכישה / נרכשה |
+| Feats / Setbacks | מעללים / כישלונות |
+| Loadout | ערכת ציוד |
+| Spawn / Respawn | הופעה / חזרה למשחק |
+| Downed | הופל (מופל) |
+| Executioner | התליין |
+| Radio Tower | מגדל הרדיו |
+| PT boat | סירת הטורפדו |
+
+## Places (more)
+| English | Hebrew |
+|---|---|
+| Scavenger's Den / Scavengers | מאורת הבוזזים / הבוזזים |
+| Endurance Wreck | הריסות האנדיורנס |
+| Cliffside Village / Cliffside Bunker | כפר הצוק / בונקר הצוק |
+| Ziggurat / Chasm Stronghold | זיגוראט / מעוז התהום |
+| Ascension ritual | טקס ההתעלות |
+| Gondola Transport | רכבל |
+| Coastal Forest | יער החוף |
+
+## Multiplayer
+Address the players in plural (לחצו, אתם). The Survivors team is male/plural (השורדים); the Survivor skill tree in single-player is feminine (שורדת).
+| English | Hebrew |
+|---|---|
+| Team Deathmatch | קרב קבוצות |
+| Free for All | כל אחד לעצמו (with a type: כל אחד לעצמו - מדורג / - לא מדורג / - פרטי) |
+| Rescue | חילוץ |
+| Cry for Help | קריאה לעזרה (מדורגת / לא מדורגת / פרטית) |
+| Ranked / Casual / Private | מדורג / לא מדורג / פרטי |
+| Co-op | שיתוף פעולה (CO-OP Campaign: מערכה שיתופית) |
+| Survivors / Solarii (teams) | השורדים / הסולארי |
+| Maps: Himiko's Cradle, Dogfight, Lost Fleet, Forest, Shanty Town, Beach, Shrine, Chasm, Underground, Monastery, Village, Caves, Cliffs | העריסה של הימיקו, קרב אוויר, הצי האבוד, יער, עיר הפחונים, חוף, מקדש, תהום, מתחת לאדמה, מנזר, כפר, מערות, צוקים |
+| Scavenger Scout / Bandit / Archer / Executioner | סייר בוזזים / שודד בוזזים / קשת בוזזים / תליין בוזזים |
+| Lobby / Session / Party | לובי / מפגש / קבוצה |
+| Prestige | יוקרה |
+
+## Weapons
+Generic weapons are translated (אקדח חצי-אוטומטי, רובה ציד משאבה, רובה סער, קשת רקורב, תת-מקלע, מקלע קל, אקדח איתות). A model name keeps
+its Latin part after a Hebrew weapon type: אקדח JAGD P22G, רובה ציד Agency SPS 12, רובה ציד M590 12ga, רובה סער HX AP-15,
+רובה סער STG 58 Elite. "Fully automatic" = אוטומטי מלא. Upgrade names follow the skill/upgrade table in the game (e.g. Burst Fire Mod = שיפור ירי צרורות).
 
 ## Markup rules
 - Keep every `[code]` tag exactly (e.g. `[c3]`, `[b0c2]`, `[c2i1d3.5]`, `[at]`, `[dot]`, `[username]`) at the same
@@ -49,3 +96,4 @@ male; Lara, Sam, Reyes and Himiko are female.
 - Sound descriptions in angle brackets stay in angle brackets: `<coughing>` -> `<משתעלת>`; keep them as one
   `<...>` unit each.
 - Write Hebrew in logical order; the build converts to the game's left-to-right drawing. No niqqud.
+- Strings that are internal/debug only (placeholders, "UNUSED", test strings, controller-glyph test lines) may stay literal.
